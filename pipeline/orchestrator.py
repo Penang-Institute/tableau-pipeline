@@ -86,9 +86,6 @@ TRANSFORMS = {
 
 # Skipped by the default "run all"; still runnable by name for manual testing.
 PAUSED = {
-    # NAPIC step now ported. Unpause only after property_preview shows the
-    # expected changes and the service account has been granted Editor.
-    "property",
     # Read-only dry run of property; manual only, never part of the schedule.
     "property_preview",
 }
