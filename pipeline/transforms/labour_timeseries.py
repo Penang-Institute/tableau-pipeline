@@ -120,6 +120,7 @@ YEAR_PATTERN = re.compile(r"\s*((?:19|20)\d{2})(?!\d)")
 # DOSM writes nil as a hyphen, an en dash or a minus sign (U+2212), depending on the sheet.
 NIL_MARKS = frozenset({"", "-", "–", "\u2212"})
 UNEMPLOYED_DECIMALS = 3    # trims float noise from the subtraction; source has 1 to 3
+ROUNDING_TOLERANCE = 0.1   # thousand persons; the two measures are rounded separately
 TITLE_ROWS = 4
 
 
@@ -184,7 +185,9 @@ def _named_columns(header: pd.DataFrame, names: Sequence[str]) -> list[tuple[int
 
     A sheet may lack a spec column (W.P. Putrajaya has no "Religious
     certificate"), so names are read from each header, never from position.
-    A column with no header text is a stray cell and is skipped.
+    A header that matches several names ("... Malaysian citizens Jumlah Total"
+    also holds "total") takes the one with the most words. A column with no
+    header text is skipped here; _parse_strata_sheet refuses one inside the table.
     """
     remaining = list(names)
     matched = []
@@ -193,12 +196,12 @@ def _named_columns(header: pd.DataFrame, names: Sequence[str]) -> list[tuple[int
         if not text:
             continue
         seen = _squash(text)
-        while remaining and not all(_squash(word) in seen for word in remaining[0].split()):
-            remaining = remaining[1:]
-        if not remaining:
+        fits = [name for name in remaining if all(_squash(word) in seen for word in name.split())]
+        if not fits:
             raise ValueError(f"column {position + 1} is headed '{text}', which matches no expected name")
-        matched.append((position, remaining[0]))
-        remaining = remaining[1:]
+        name = max(fits, key=lambda candidate: len(candidate.split()))  # ties: first in order
+        matched.append((position, name))
+        remaining = remaining[remaining.index(name) + 1:]
     if not matched:
         raise ValueError("no headed value column found")
     return matched
@@ -208,6 +211,10 @@ def _parse_strata_sheet(raw: pd.DataFrame, names: Sequence[str]) -> pd.DataFrame
     """Long rows (year, name, value) from one state's sheet."""
     header, data, years = _split(raw)
     columns = _named_columns(header, names)
+    headed = {position for position, _ in columns}
+    for position in range(max(headed)):
+        if position not in headed and data.iloc[:, position].notna().any():
+            raise ValueError(f"column {position + 1} holds figures but has no header")
     rows = [
         (year, [(name, _number(data.iloc[row, position])) for position, name in columns])
         for row, year in enumerate(years)
@@ -224,6 +231,22 @@ def _parse_strata_sheet(raw: pd.DataFrame, names: Sequence[str]) -> pd.DataFrame
     )
 
 
+def _suspect_years(years: Sequence[int]) -> set[int]:
+    """Year labels that cannot be trusted: repeated, or breaking the ascending order.
+
+    DOSM's 2025 release labels a 1995 row "2020". Both neighbours of a break
+    are dropped, since the sheet does not say which of the two is mislabelled.
+    """
+    repeated = {year for year in years if years.count(year) > 1}
+    breaks = {
+        year
+        for earlier, later in zip(years, years[1:])
+        if earlier >= later
+        for year in (earlier, later)
+    }
+    return repeated | breaks
+
+
 def parse_strata_workbook(sheets: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     """Long rows (state, year, name, strata, measure, value) from one workbook."""
     frames = []
@@ -234,17 +257,15 @@ def parse_strata_workbook(sheets: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
             state = _state(sheet_name)
         except ValueError as error:
             raise ValueError(f"sheet '{sheet_name}': {error}") from error
-        repeated = rows["year"][rows.duplicated(["year", "name"], keep=False)]
-        if not repeated.empty:
-            # Which of the two rows is right cannot be told from the sheet, so
-            # neither is used and the live figures for that year stay as they are.
+        suspect = _suspect_years(rows.loc[rows["name"] == rows["name"].iloc[0], "year"].tolist())
+        if suspect:
+            # Which row is right cannot be told from the sheet, so none of them
+            # is used and the live figures for those years stay as they are.
             logger.warning(
-                "%s by %s, sheet '%s': year(s) %s appear more than once and are left out",
-                measure, strata, sheet_name, ", ".join(map(str, sorted(set(repeated)))),
+                "%s by %s, sheet '%s': year(s) %s are repeated or out of sequence and are left out",
+                measure, strata, sheet_name, ", ".join(map(str, sorted(suspect))),
             )
-        frames.append(
-            rows[~rows["year"].isin(set(repeated))].assign(state=state, strata=strata, measure=measure)
-        )
+        frames.append(rows[~rows["year"].isin(suspect)].assign(state=state, strata=strata, measure=measure))
     return pd.concat(frames, ignore_index=True)
 
 
@@ -266,6 +287,16 @@ def combine(long: pd.DataFrame) -> pd.DataFrame:
     one_sided = len(long) - 2 * len(wide)
     if one_sided:
         logger.warning("%d value(s) have no counterpart in the other measure and are left out", one_sided)
+    # Employed cannot exceed the labour force. Beyond the source's own rounding
+    # it is a publisher error, so the row is left out rather than published.
+    impossible = wide["employed_persons"] - wide["labour_force"] > ROUNDING_TOLERANCE
+    if impossible.any():
+        logger.warning(
+            "employed exceeds labour force in %d row(s), left out: %s",
+            int(impossible.sum()),
+            "; ".join(sorted({f"{r.state} {r.year} {r.strata}" for r in wide[impossible].itertuples()})),
+        )
+    wide = wide[~impossible]
     unemployed = (wide["labour_force"] - wide["employed_persons"]).round(UNEMPLOYED_DECIMALS)
     return (
         wide.assign(unemployed_persons=unemployed)
@@ -309,7 +340,7 @@ def find_links(page: str, titles: Sequence[str]) -> dict[str, str]:
         if links:
             listed[title] = urljoin(TIME_SERIES_URL, links[0])
     found = {
-        wanted: next((url for title, url in listed.items() if title.startswith(wanted.lower())), None)
+        wanted: next((url for title, url in listed.items() if title.startswith(wanted.lower() + ",")), None)
         for wanted in titles
     }
     missing = [wanted for wanted, url in found.items() if url is None]

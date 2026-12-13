@@ -103,6 +103,29 @@ class TestParseStrataWorkbook:
         assert sorted(set(df[df["state"] == "P.PINANG"]["year"])) == [2019]
         assert "2020" in caplog.text and "P.PINANG" in caplog.text
 
+    def test_year_out_of_sequence_is_left_out(self, caplog):
+        # A 1995 row mislabelled 2026 would otherwise be published as 2026.
+        rows = [[1993, 18.4, 1, 2, 3, 4], [2026, 32.6, 1, 2, 3, 4], [1996, 39.4, 1, 2, 3, 4], [1997, 35.9, 1, 2, 3, 4]]
+        with caplog.at_level("WARNING"):
+            df = lts.parse_strata_workbook(education_book("Labour force", rows))
+        years = set(df[df["state"] == "P.PINANG"]["year"])
+        assert 2026 not in years and {1993, 1997} <= years
+        assert "2026" in caplog.text
+
+    def test_header_matching_several_names_takes_the_most_specific(self):
+        title = "Table 5: Labour force by ethnic group, Pulau Pinang, 1982–2025"
+        header = ["Warganegara Malaysia Malaysian citizens Jumlah Total", "Bumiputera", "Cina Chinese"]
+        df = lts.parse_strata_workbook({"P.PINANG": strata_sheet(title, header, [[2025, 836.6, 400, 300]])})
+        assert dict(zip(df["name"], df["value"])) == {
+            "Total Malaysian citizens": 836.6, "Bumiputera": 400, "Chinese": 300,
+        }
+
+    def test_headerless_column_with_figures_inside_the_table_is_refused(self):
+        sheet = education_book("Labour force", [[1982, 396, 50, 150, 180, 16]])["P.PINANG"].copy()
+        sheet.iloc[4, 3] = None     # blank the header of "No formal education"
+        with pytest.raises(ValueError, match="no header"):
+            lts.parse_strata_workbook({"P.PINANG": sheet})
+
     def test_text_in_a_value_cell_is_refused(self):
         with pytest.raises(ValueError):
             lts.parse_strata_workbook(education_book("Labour force", [[1982, "n.a.", 1, 2, 3, 4]]))
@@ -121,6 +144,20 @@ class TestCombine:
         blank = out[(out["state"] == "P.PINANG") & (out["name"] == "No formal education")].iloc[0]
         assert pd.isna(blank["unemployed_persons"])
         assert inbox.problems(out, lts.DEMOGRAPHICS_SPEC, this_year=2026) == []
+
+    def test_employed_above_labour_force_is_left_out(self, caplog):
+        # DOSM's 2025 release: W.P. Putrajaya, ethnic group, 2023 (84.4 against 58.6).
+        long = pd.concat([
+            lts.parse_strata_workbook(education_book("Labour force", [[2023, 58.6, 5.7, 10, 30, 12.9]])),
+            lts.parse_strata_workbook(education_book("Employed persons", [[2023, 84.4, 5.761, 10, 29, 12]])),
+        ])
+        with caplog.at_level("WARNING"):
+            out = lts.combine(long)
+        penang = out[out["state"] == "P.PINANG"]
+        assert "Total" not in set(penang["name"])
+        # 5.761 against 5.7 is the source's own rounding, not an error.
+        assert "No formal education" in set(penang["name"])
+        assert "exceeds" in caplog.text
 
     def test_key_present_in_only_one_measure_is_left_out(self):
         long = pd.concat([
@@ -173,6 +210,8 @@ class TestParsePrincipal:
 
 class TestFindLinks:
     PAGE = """
+    <tr><td>4.</td><td>Labour force by age group and sex, Malaysia/states</td>
+      <td><a href="/admin/x/contentdoc_excel_9.xlsx"></a></td></tr>
     <tr><td>9.</td><td>Labour force by age group, Malaysia/states, 1982 - 2025</td>
       <td><a href="/admin/x/contentdoc_pdf_1.pdf"></a><a href="/admin/x/contentdoc_excel_1.xlsx"></a></td></tr>
     <tr><td>1.</td><td>Employed persons by age group,
