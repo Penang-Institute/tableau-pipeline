@@ -74,6 +74,7 @@ TRANSFORMS = {
     "gross_income": "pipeline.transforms.gross_income",
     "labour": "pipeline.transforms.labour",
     "labour_demographics": "pipeline.transforms.labour_demographics",
+    "labour_timeseries": "pipeline.transforms.labour_timeseries",
     "demo_mukim": "pipeline.transforms.demo_mukim",
     "population_opendosm": "pipeline.transforms.population_opendosm",
     "population_ethnicity": "pipeline.transforms.population_ethnicity",
@@ -91,6 +92,9 @@ PAUSED = {
     "property",
     # Read-only dry run of property; manual only, never part of the schedule.
     "property_preview",
+    # DOSM Time Series tabs. Unpause once the service account can edit the
+    # Labour Force Sheets and a CSV dry run has been compared with the live tabs.
+    "labour_timeseries",
 }
 
 
