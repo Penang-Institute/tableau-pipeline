@@ -87,7 +87,7 @@ STATES = frozenset({
     "PUTRAJAYA", "MALAYSIA",
 })
 
-# Hajar, 15 December 2026: this tab keeps "Outside labour force", which the
+# Hajar, 14 December 2026: this tab keeps "Outside labour force", which the
 # principal workbook still publishes. The strata workbooks do not carry it.
 PRINCIPAL_CATEGORIES = ("Labour force", "Employed", "Unemployed", "Outside labour force")
 PRINCIPAL_SHEETS = {"P.PINANG(M)": "Male", "P.PINANG(F)": "Female"}

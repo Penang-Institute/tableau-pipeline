@@ -60,6 +60,10 @@ transforms:
       occupation: "1MRgxT5PpICXs2vgIo0AvRw25JYl5VAAlJsmaTqYzJfc"
       sector: "1toP18iUXNSvhTcuP_uuOu66I7PDdEWrkUNyrQF4--B4"
       occupation_all_states: "1jWaIChThG98p4qTVRVy2f31U6aIW1K-yxGr1O4dTLuI"
+    drive_files:
+      # "Labour Force Survey" in the shared drive: one "Labour Force Survey YYYY"
+      # folder per edition, holding the eStatistik JADUAL workbooks.
+      lfs_tables: "1JTImQmk3n5qw8If0ATeIEtalw_docyqQ"
 
   labour_demographics:
     sheets:

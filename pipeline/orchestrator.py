@@ -75,6 +75,7 @@ TRANSFORMS = {
     "labour": "pipeline.transforms.labour",
     "labour_demographics": "pipeline.transforms.labour_demographics",
     "labour_timeseries": "pipeline.transforms.labour_timeseries",
+    "labour_estatistik": "pipeline.transforms.labour_estatistik",
     "demo_mukim": "pipeline.transforms.demo_mukim",
     "population_opendosm": "pipeline.transforms.population_opendosm",
     "population_ethnicity": "pipeline.transforms.population_ethnicity",
@@ -95,6 +96,8 @@ PAUSED = {
     # DOSM Time Series tabs. Unpause once the service account can edit the
     # Labour Force Sheets and a CSV dry run has been compared with the live tabs.
     "labour_timeseries",
+    # eStatistik age-by-sex tab. Unpause together with labour_timeseries.
+    "labour_estatistik",
 }
 
 
