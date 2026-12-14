@@ -5,9 +5,8 @@ https://www.dosm.gov.my/portal-main/time-series
 
 Two tabs are built:
 
-  - "Principal labour statistics by sex, Penang": Labour force, Employed and
-    Unemployed by sex. "Outside labour force" is left out on Hajar's
-    instruction, although the principal workbook still carries the column.
+  - "Principal labour statistics by sex, Penang": Labour force, Employed,
+    Unemployed and Outside labour force by sex.
   - "Principal statistics by state and selected strata": labour force and
     employed persons for 17 states by five strata, with
     unemployed = labour force - employed, as the specification says.
@@ -88,7 +87,9 @@ STATES = frozenset({
     "PUTRAJAYA", "MALAYSIA",
 })
 
-PRINCIPAL_CATEGORIES = ("Labour force", "Employed", "Unemployed")
+# Hajar, 15 December 2026: this tab keeps "Outside labour force", which the
+# principal workbook still publishes. The strata workbooks do not carry it.
+PRINCIPAL_CATEGORIES = ("Labour force", "Employed", "Unemployed", "Outside labour force")
 PRINCIPAL_SHEETS = {"P.PINANG(M)": "Male", "P.PINANG(F)": "Female"}
 
 DEMOGRAPHICS_SPEC = SheetSpec(

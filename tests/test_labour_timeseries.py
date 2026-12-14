@@ -188,18 +188,18 @@ def principal_sheet(sex: str, rows: list[list]) -> pd.DataFrame:
 
 
 class TestParsePrincipal:
-    def test_three_categories_by_sex_and_no_outside_labour_force(self):
+    def test_four_categories_by_sex_including_outside_labour_force(self):
         df = lts.parse_principal({
             "P.PINANG(M)": principal_sheet("Lelaki/Male", [[1982, 261.1, 253.116, 7.984, 45.507, 85.2, 3.1]]),
             "P.PINANG(F)": principal_sheet("Perempuan/Female", [[1982, 134.9, 129.2, 5.7, 150.0, 47.3, 4.2]]),
             "JOHOR(M)": principal_sheet("Lelaki/Male", [[1982, 1, 1, 0, 1, 1, 1]]),
         })
         assert list(df.columns) == ["Category", "Gender", "Year", "Value"]
-        assert set(df["Category"]) == {"Labour force", "Employed", "Unemployed"}
-        assert len(df) == 6
+        assert set(df["Category"]) == {"Labour force", "Employed", "Unemployed", "Outside labour force"}
+        assert len(df) == 8
         male = df[df["Gender"] == "Male"]
         assert dict(zip(male["Category"], male["Value"])) == {
-            "Labour force": 261.1, "Employed": 253.116, "Unemployed": 7.984,
+            "Labour force": 261.1, "Employed": 253.116, "Unemployed": 7.984, "Outside labour force": 45.507,
         }
         assert inbox.problems(df, lts.PRINCIPAL_SPEC, this_year=2026) == []
 
