@@ -96,7 +96,7 @@ PAUSED = {
     # DOSM Time Series tabs. Unpause once the service account can edit the
     # Labour Force Sheets and a CSV dry run has been compared with the live tabs.
     "labour_timeseries",
-    # eStatistik age-by-sex tab. Unpause together with labour_timeseries.
+    # eStatistik by-sex tabs (age, highest certificate). Unpause together with labour_timeseries.
     "labour_estatistik",
 }
 
