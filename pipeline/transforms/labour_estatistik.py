@@ -1,6 +1,6 @@
 """Labour Force "by age and gender" tab fed by the eStatistik tables.
 
-Source (data specification 4, section 3; confirmed by Hajar on 14 December
+Source (data specification 4, section 3; confirmed by Hajar on 15 December
 2026): the yearly Labour Force Survey tables from eStatistik, which someone
 downloads into "Labour Force Survey/Labour Force Survey YYYY" on the shared
 drive. Sheets B2.3M and B2.3F hold the labour force by state and age group,
