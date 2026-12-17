@@ -199,7 +199,7 @@ class TestParsePrincipal:
         assert len(df) == 8
         male = df[df["Gender"] == "Male"]
         assert dict(zip(male["Category"], male["Value"])) == {
-            "Labour force": 261.1, "Employed": 253.116, "Unemployed": 7.984, "Outside labour force": 45.507,
+            "Labour force": 261100, "Employed": 253116, "Unemployed": 7984, "Outside labour force": 45507,
         }
         assert inbox.problems(df, lts.PRINCIPAL_SPEC, this_year=2026) == []
 
@@ -230,3 +230,18 @@ class TestFindLinks:
     def test_missing_title_is_refused(self):
         with pytest.raises(ValueError, match="marital"):
             lts.find_links(self.PAGE, ["Labour force by marital status"])
+
+
+class TestMatchesTheLiveTabs:
+    """Found by comparing with the live tabs on 17 December 2026."""
+
+    def test_strata_tab_spells_pt3_as_the_live_tab_does(self):
+        # The live tab has a stray space; any other spelling would add rows instead of replacing them.
+        names = lts.DEMOGRAPHICS_SPEC.categories["name"]
+        assert "PT3/PMR/SRP/LCE/ SRA or equivalent" in names
+        assert "PT3/PMR/SRP/LCE/SRA or equivalent" not in names
+
+    def test_to_persons_gives_whole_numbers_and_keeps_blanks(self):
+        out = lts.to_persons(pd.Series([272.003, 0.3, float("nan")]))
+        assert out.tolist()[:2] == [272003, 300] and pd.isna(out[2])
+        assert [str(value) for value in out[:2]] == ["272003", "300"]     # the text the Sheet receives

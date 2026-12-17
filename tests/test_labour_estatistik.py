@@ -86,7 +86,7 @@ def cert_emp_male() -> pd.DataFrame:
 class TestCertificateTab:
     def test_bilingual_headers_map_to_the_specification_names(self):
         df = parse("B2.9M 2023", cert_lf_male(), les.CERTIFICATE)
-        penang = df[df["State"] == "Penang"]
+        penang = df[df["State"] == "Pulau Pinang"]     # as eStatistik names it; renamed per tab on output
         assert dict(zip(penang["Highest certificate obtained"], penang["value"])) == {
             "Total": 562.8, "UPSR/UPSRA or equivalent": 31.2, "PT3/PMR/SRP/LCE/SRA or equivalent": 60.0,
             "SPM or equivalent": 262.7, "STPM or equivalent": 20.0, "Certificate": 12.1, "Diploma": 50.0,
@@ -107,8 +107,10 @@ class TestCertificateTab:
         out = les.combine(long, les.CERTIFICATE)
         assert list(out.columns) == ["Category", "Highest certificate obtained", "Gender", "State", "Year", "Value"]
         assert "Total" not in set(out["Highest certificate obtained"])
-        row = out[(out["State"] == "Penang") & (out["Highest certificate obtained"] == "SPM or equivalent")]
-        assert dict(zip(row["Category"], row["Value"])) == {"Labour force": 262.7, "Employed": 256.0, "Unemployed": 6.7}
+        # The live tabs hold persons, and this tab says "Pulau Pinang" (the age tab says "Penang").
+        assert "Penang" not in set(out["State"])
+        row = out[(out["State"] == "Pulau Pinang") & (out["Highest certificate obtained"] == "SPM or equivalent")]
+        assert dict(zip(row["Category"], row["Value"])) == {"Labour force": 262700, "Employed": 256000, "Unemployed": 6700}
         assert inbox.problems(out, les.CERTIFICATE.spec, this_year=2026) == []
 
     def test_main_writes_one_csv_per_tab(self, tmp_path):
@@ -125,12 +127,12 @@ class TestCertificateTab:
 
 
 class TestParseSheet:
-    def test_reads_the_thousands_block_only_and_renames_states(self):
+    def test_reads_the_thousands_block_only(self):
         df = parse("B2.3M 2023", lf_male())
-        assert set(df["State"]) == {"Malaysia", "Penang", "W.P. Putrajaya"}
+        assert set(df["State"]) == {"Malaysia", "Pulau Pinang", "W.P. Putrajaya"}
         assert set(df["measure"]) == {"Labour force"} and set(df["Gender"]) == {"Male"}
         assert set(df["Year"]) == {2023}
-        penang = df[df["State"] == "Penang"]
+        penang = df[df["State"] == "Pulau Pinang"]
         assert dict(zip(penang["Age group"], penang["value"])) == {
             "Total": 562.8, "15–19": 14.2, "20–24": 75.0, **dict.fromkeys(AGES[2:-1], 0), "60–64": 473.6}
 
@@ -160,7 +162,8 @@ class TestCombine:
         assert list(out.columns) == list(les.AGE.spec.columns)
         assert set(out["Category"]) == {"Labour force", "Employed", "Unemployed"}
         row = out[(out["State"] == "Penang") & (out["Age group"] == "Total")]
-        assert dict(zip(row["Category"], row["Value"])) == {"Labour force": 562.8, "Employed": 549.3, "Unemployed": 13.5}
+        assert dict(zip(row["Category"], row["Value"])) == {"Labour force": 562800, "Employed": 549300, "Unemployed": 13500}
+        assert str(row["Value"].iloc[0]) == "549300"      # whole persons, as the live tab holds them
         # Employed is nil ("-") for Putrajaya 15-19: no unemployed figure can be derived.
         nil = out[(out["State"] == "W.P. Putrajaya") & (out["Age group"] == "15–19") & (out["Category"] == "Unemployed")]
         assert nil["Value"].isna().all()
@@ -246,7 +249,7 @@ class TestReadEditions:
         # 2021 is outside the two newest editions, the pdf is skipped, and 2022 is
         # left as it is live (Hajar, 17 December 2026): its workbook is never opened.
         assert {call.args[0] for call in read.call_args_list} == {"new"}
-        penang = long[(long["State"] == "Penang") & (long["Age group"] == "Total")]
+        penang = long[(long["State"] == "Pulau Pinang") & (long["Age group"] == "Total")]
         assert dict(zip(penang["Year"], penang["value"])) == {2023: 562.8}
         assert "B2.3M 2022r" in caplog.text and "2022" in caplog.text and "live" in caplog.text
         assert "Highest certificate obtained" not in long.columns      # the certificate sheet is another tab's
@@ -269,7 +272,7 @@ class TestGuards:
     def test_parts_that_do_not_add_up_to_the_total_are_refused(self):
         sheet = cert_lf_male()
         sheet.iloc[6, 4] = 162.7                        # Penang SPM, 100 short
-        with pytest.raises(ValueError, match="Penang"):
+        with pytest.raises(ValueError, match="Pulau Pinang"):
             parse("B2.9M 2023", sheet, les.CERTIFICATE)
 
     def test_figures_below_the_first_row_under_an_unknown_header_are_refused(self):

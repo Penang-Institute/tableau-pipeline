@@ -68,7 +68,8 @@ STRATA: Mapping[str, tuple[str, ...]] = {
         "Total", "No formal education", "Primary", "Secondary", "Tertiary",
     ),
     "highest certificate obtained": (
-        "Total", "UPSR/UPSRA or equivalent", "PT3/PMR/SRP/LCE/SRA or equivalent",
+        # "LCE/ SRA" with the space is how the live tab spells it; the upsert matches keys as text.
+        "Total", "UPSR/UPSRA or equivalent", "PT3/PMR/SRP/LCE/ SRA or equivalent",
         "SPM or equivalent", "STPM or equivalent", "Certificate", "Diploma", "Degree",
         "Religious certificate", "No certificate", "Not applicable",
     ),
@@ -122,11 +123,19 @@ YEAR_PATTERN = re.compile(r"\s*((?:19|20)\d{2})(?!\d)")
 NIL_MARKS = frozenset({"", "-", "–", "\u2212"})
 UNEMPLOYED_DECIMALS = 3    # trims float noise from the subtraction; source has 1 to 3
 ROUNDING_TOLERANCE = 0.1   # thousand persons; the two measures are rounded separately
+# DOSM publishes thousands. The live Principal, age and certificate tabs hold
+# persons; the strata tab holds thousands and is written as published.
+PERSONS_PER_THOUSAND = 1000
 TITLE_ROWS = 4
 
 
 def _squash(text: object) -> str:
     return "".join(str(text).split()).lower()
+
+
+def to_persons(thousands: pd.Series) -> pd.Series:
+    """Whole persons from thousands; blanks stay blank, and 11.3 reaches the Sheet as "11300"."""
+    return (thousands * PERSONS_PER_THOUSAND).round().astype("Int64")
 
 
 def _year(cell: object) -> int | None:
@@ -329,7 +338,8 @@ def parse_principal(sheets: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
             for category in PRINCIPAL_CATEGORIES
             for year, cell in zip(years, data.iloc[:, positions[category]])
         )
-    return pd.DataFrame(records, columns=list(PRINCIPAL_SPEC.columns))
+    thousands = pd.DataFrame(records, columns=list(PRINCIPAL_SPEC.columns))
+    return thousands.assign(Value=to_persons(thousands["Value"]))
 
 
 def find_links(page: str, titles: Sequence[str]) -> dict[str, str]:

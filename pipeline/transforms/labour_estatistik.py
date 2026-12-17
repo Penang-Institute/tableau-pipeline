@@ -40,7 +40,9 @@ from pipeline.config.registry import get_drive_id, get_sheet_id
 from pipeline.fetchers.gdrive import download_excel_from_drive, list_drive_folder, read_google_sheet
 from pipeline.inbox import EXCEL_LOCK_PREFIX, EXCEL_SUFFIXES, InboxError, SheetSpec, header_problems, problems
 from pipeline.loaders.google_sheets import upsert_rows_to_sheet
-from pipeline.transforms.labour_timeseries import ROUNDING_TOLERANCE, UNEMPLOYED_DECIMALS, _number, _squash
+from pipeline.transforms.labour_timeseries import (
+    ROUNDING_TOLERANCE, UNEMPLOYED_DECIMALS, _number, _squash, to_persons,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +64,12 @@ GENDERS = {"M": "Male", "F": "Female"}
 TOTAL = "Total"
 HALF_STEP = 0.05   # thousand persons; every published figure is rounded to 0.1
 MALAYSIA = "Malaysia"
-# The specification lists "Penang" for these tabs; eStatistik writes "Pulau Pinang".
-STATE_RENAMES = {"Pulau Pinang": "Penang"}
+# eStatistik writes "Pulau Pinang". The live age tab says "Penang" and the live
+# certificate tab "Pulau Pinang"; each tab is written as it is live, because
+# the upsert matches keys as text.
+PENANG, PULAU_PINANG = "Penang", "Pulau Pinang"
 STATES = frozenset({
-    "Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", "Penang",
+    "Johor", "Kedah", "Kelantan", "Melaka", "Negeri Sembilan", "Pahang", "Perak", "Perlis", PULAU_PINANG,
     "Sabah", "Sarawak", "Selangor", "Terengganu", "W.P. Kuala Lumpur", "W.P. Labuan", "W.P. Putrajaya",
     MALAYSIA,
 })
@@ -82,6 +86,11 @@ class Tab:
     columns: tuple[str, ...]
     registry_key: str
     output_file: str
+    penang: str                    # how the live tab names the state
+
+    @property
+    def states(self) -> frozenset[str]:
+        return frozenset(self.penang if state == PULAU_PINANG else state for state in STATES)
 
     @property
     def keys(self) -> tuple[str, ...]:
@@ -108,7 +117,7 @@ class Tab:
             categories={
                 "Category": frozenset({*self.tables.values(), UNEMPLOYED}),
                 "Gender": frozenset(GENDERS.values()),
-                "State": STATES,
+                "State": self.states,
                 self.stratum: frozenset(self.values),
             },
             numeric=("Value",),
@@ -124,6 +133,7 @@ AGE = Tab(
     columns=("Category", "Gender", "State", "Year", "Value", "Age group"),
     registry_key="age",
     output_file="labour_age_by_sex.csv",
+    penang=PENANG,
 )
 # The specification lists no "Total" for this tab, so the tables' Total column is read but not written.
 CERTIFICATE = Tab(
@@ -137,6 +147,7 @@ CERTIFICATE = Tab(
     columns=("Category", "Highest certificate obtained", "Gender", "State", "Year", "Value"),
     registry_key="highest_cert",
     output_file="labour_certificate_by_sex.csv",
+    penang=PULAU_PINANG,
 )
 TABS = (AGE, CERTIFICATE)
 
@@ -208,10 +219,9 @@ def _check_sums(rows: pd.DataFrame, tab: Tab) -> None:
 def _state(label: object, first: bool) -> str:
     if first:
         return MALAYSIA
-    name = " ".join(str(label).split())
-    state = STATE_RENAMES.get(name, name)
+    state = " ".join(str(label).split())
     if state not in STATES:
-        raise ValueError(f"'{name}' is not a state in the specification")
+        raise ValueError(f"'{state}' is not a state in the specification")
     return state
 
 
@@ -344,10 +354,14 @@ def combine(long: pd.DataFrame, tab: Tab) -> pd.DataFrame:
             "; ".join(sorted({f"{r.State} {r.Year} {r.Gender}" for r in wide[impossible].itertuples()})),
         )
     wide = wide[~impossible]
-    wide = wide.assign(**{UNEMPLOYED: (wide[LABOUR_FORCE] - wide[EMPLOYED]).round(UNEMPLOYED_DECIMALS)})
+    wide = wide.assign(
+        State=wide["State"].replace({PULAU_PINANG: tab.penang}),
+        **{UNEMPLOYED: (wide[LABOUR_FORCE] - wide[EMPLOYED]).round(UNEMPLOYED_DECIMALS)},
+    )
     return (
         wide.melt(id_vars=keys, value_vars=[LABOUR_FORCE, EMPLOYED, UNEMPLOYED],
                   var_name="Category", value_name="Value")
+        .assign(Value=lambda melted: to_persons(melted["Value"]))     # the live tabs hold persons
         .sort_values(["Category", *keys], kind="stable")
         .reset_index(drop=True)[list(tab.columns)]
     )
