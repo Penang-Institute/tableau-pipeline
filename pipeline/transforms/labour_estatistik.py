@@ -270,8 +270,32 @@ def _read_workbook(file_id: str) -> dict[str, pd.DataFrame]:
     }
 
 
+def _is_workbook(name: str) -> bool:
+    return name.lower().endswith(EXCEL_SUFFIXES) and not name.startswith(EXCEL_LOCK_PREFIX)
+
+
+def _with_workbooks(dated: list[tuple[int, str]], editions: int) -> list[tuple[int, str]]:
+    """The newest `editions` folders that hold a workbook, oldest first.
+
+    A year folder may be created before its files arrive; it must not push an
+    edition that has data out of the run.
+    """
+    found: list[tuple[int, str]] = []
+    waiting: list[int] = []
+    for year, folder_id in reversed(dated):
+        if len(found) == editions:
+            break
+        if any(_is_workbook(entry["name"]) for entry in list_drive_folder(folder_id)):
+            found = [(year, folder_id), *found]
+        else:
+            waiting = [year, *waiting]
+    if waiting:
+        logger.info("Labour Force Survey folder(s) %s hold no workbook yet, skipped", waiting)
+    return found
+
+
 def _edition_folders(root_folder_id: str, editions: int) -> list[tuple[int, str]]:
-    """(edition year, folder id) for the newest edition folders."""
+    """(edition year, folder id) for the newest edition folders that hold a workbook."""
     dated = sorted(
         (int(match.group(1)), entry["id"])
         for entry in list_drive_folder(root_folder_id)
@@ -281,7 +305,7 @@ def _edition_folders(root_folder_id: str, editions: int) -> list[tuple[int, str]
     twice = sorted({year for year in years if years.count(year) > 1})
     if twice:
         raise InboxError(f"more than one Labour Force Survey folder for {twice}; keep one per year")
-    return dated[-editions:]
+    return _with_workbooks(dated, editions)
 
 
 def _read_edition(edition: int, folder_id: str, tab: Tab) -> list[pd.DataFrame]:
@@ -289,7 +313,7 @@ def _read_edition(edition: int, folder_id: str, tab: Tab) -> list[pd.DataFrame]:
     frames: list[pd.DataFrame] = []
     for entry in list_drive_folder(folder_id):
         name = entry["name"]
-        if name.startswith(EXCEL_LOCK_PREFIX) or not name.lower().endswith(EXCEL_SUFFIXES):
+        if not _is_workbook(name):
             continue
         try:
             sheets = {sheet: raw for sheet, raw in _read_workbook(entry["id"]).items() if sheet_key(sheet, tab)}
@@ -304,6 +328,8 @@ def _read_edition(edition: int, folder_id: str, tab: Tab) -> list[pd.DataFrame]:
         if empty:
             logger.warning("%s: sheet(s) with no figures skipped: %s", name, ", ".join(empty))
         frames.extend(rows for rows in parsed.values() if not rows.empty)
+    if not frames:
+        logger.warning("Labour Force Survey %s: no %s sheets in its workbooks", edition, tab.label)
     return frames
 
 

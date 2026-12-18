@@ -254,6 +254,51 @@ class TestReadEditions:
         assert "B2.3M 2022r" in caplog.text and "2022" in caplog.text and "live" in caplog.text
         assert "Highest certificate obtained" not in long.columns      # the certificate sheet is another tab's
 
+    def test_year_folders_with_no_workbook_yet_are_skipped(self, caplog):
+        # 2024 and 2025 are created ahead of the files: the newest edition that
+        # holds a workbook (2023) must still be read, and the wait is logged.
+        folders = [{"id": f"y{year}", "name": f"Labour Force Survey {year}", "mimeType": les.FOLDER_MIME}
+                   for year in (2023, 2024, 2025)]
+        files = {
+            "y2023": [{"id": "new", "name": "b.xlsx", "mimeType": "x"}],
+            "y2024": [],
+            "y2025": [{"id": "pdf", "name": "notes.pdf", "mimeType": "x"}, {"id": "lock", "name": "~$b.xlsx", "mimeType": "x"}],
+        }
+        with patch.object(les, "list_drive_folder", side_effect=lambda fid: folders if fid == "root" else files[fid]), \
+             patch.object(les, "_read_workbook", return_value={"B2.3M 2023": lf_male()}), \
+             caplog.at_level("INFO"):
+            long = les.read_editions("root", les.AGE, editions=2)
+        assert set(long["Year"]) == {2023}
+        assert "2024" in caplog.text and "2025" in caplog.text and "no workbook" in caplog.text
+
+    def test_newest_folders_with_workbooks_are_picked_oldest_first(self):
+        folders = [{"id": f"y{year}", "name": f"Labour Force Survey {year}", "mimeType": les.FOLDER_MIME}
+                   for year in (2022, 2023, 2024, 2025)]
+        book = [{"id": "b", "name": "b.xlsx", "mimeType": "x"}]
+        files = {"y2022": book, "y2023": book, "y2024": [], "y2025": book}
+        with patch.object(les, "list_drive_folder", side_effect=lambda fid: folders if fid == "root" else files[fid]) as listed:
+            assert les._edition_folders("root", 2) == [(2023, "y2023"), (2025, "y2025")]
+        assert "y2022" not in {call.args[0] for call in listed.call_args_list}     # stops once two are found
+
+    def test_every_year_folder_empty_is_refused(self):
+        folders = [{"id": "y2024", "name": "Labour Force Survey 2024", "mimeType": les.FOLDER_MIME}]
+        with patch.object(les, "list_drive_folder", side_effect=lambda fid: folders if fid == "root" else []), \
+             pytest.raises(les.InboxError, match="no age by sex sheets"):
+            les.read_editions("root", les.AGE)
+
+    def test_an_edition_with_no_sheet_for_the_tab_is_reported(self, caplog):
+        # The 2024 folder holds only the certificate workbook: the age tab must say so.
+        folders = [{"id": f"y{year}", "name": f"Labour Force Survey {year}", "mimeType": les.FOLDER_MIME}
+                   for year in (2023, 2024)]
+        files = {"y2023": [{"id": "new", "name": "b.xlsx", "mimeType": "x"}],
+                 "y2024": [{"id": "cert", "name": "c.xlsx", "mimeType": "x"}]}
+        books = {"new": {"B2.3M 2023": lf_male()}, "cert": {"B2.9M 2024": cert_lf_male()}}
+        with patch.object(les, "list_drive_folder", side_effect=lambda fid: folders if fid == "root" else files[fid]), \
+             patch.object(les, "_read_workbook", side_effect=lambda fid: books[fid]), caplog.at_level("WARNING"):
+            long = les.read_editions("root", les.AGE, editions=2)
+        assert set(long["Year"]) == {2023}
+        assert "2024" in caplog.text and "no age by sex sheets" in caplog.text
+
     def test_two_folders_for_one_year_are_refused(self):
         folders = [{"id": str(n), "name": name, "mimeType": les.FOLDER_MIME}
                    for n, name in enumerate(["Labour Force Survey 2023", "Old Labour Force Survey 2023"])]
@@ -295,7 +340,8 @@ class TestGuards:
 
     def test_2022_is_left_as_live_for_the_certificate_tab_too(self):
         folders = [{"id": "y2022", "name": "Labour Force Survey 2022", "mimeType": les.FOLDER_MIME}]
-        with patch.object(les, "list_drive_folder", return_value=folders), \
+        files = [{"id": "old", "name": "a.xlsx", "mimeType": "x"}]
+        with patch.object(les, "list_drive_folder", side_effect=lambda fid: folders if fid == "root" else files), \
              patch.object(les, "_read_workbook") as read, pytest.raises(les.InboxError, match="2022"):
             les.read_editions("root", les.CERTIFICATE)
         read.assert_not_called()
