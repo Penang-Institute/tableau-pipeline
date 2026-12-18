@@ -90,10 +90,8 @@ TRANSFORMS = {
 PAUSED = {
     # Read-only dry run of property; manual only, never part of the schedule.
     "property_preview",
-    # DOSM Time Series tabs. Unpause once the service account can edit the
-    # Labour Force Sheets and a CSV dry run has been compared with the live tabs.
-    "labour_timeseries",
-    # eStatistik by-sex tabs (age, highest certificate). Unpause together with labour_timeseries.
+    # eStatistik by-sex tabs (age, highest certificate). The live tabs hold duplicate
+    # rows that an upsert would remove; unpause once that removal is agreed.
     "labour_estatistik",
 }
 

@@ -65,6 +65,15 @@ def dataframe_to_rows(df: pd.DataFrame) -> list[list[str]]:
     return out.where(pd.notna(out), "").astype(str).values.tolist()
 
 
+def dataframe_to_typed_rows(df: pd.DataFrame) -> list[list[object]]:
+    """Like dataframe_to_rows, but numbers stay numbers so Sheets stores them as numbers.
+
+    For number and text columns only: dates and infinities are not made JSON-safe here.
+    """
+    out = df.astype(object)
+    return out.where(pd.notna(out), "").values.tolist()
+
+
 class WriteRefused(RuntimeError):
     """write_sheet declined to replace a tab because the new data looks wrong."""
 
@@ -239,8 +248,14 @@ def upsert_rows_to_sheet(
     sheet_name: str,
     key_cols: list[str],
     retries: int = _DEFAULT_RETRIES,
+    typed: bool = False,
 ) -> None:
     """Replace existing rows whose key matches df_new, keep the rest, write back.
+
+    typed: False stores every cell as text (the default, as the GDP tab is today).
+        True keeps numbers as numbers, for tabs Tableau reads as number columns:
+        kept rows are read back as stored, not as displayed, and new rows are
+        sent as numbers.
 
     Unlike append (which only adds new periods), this is an upsert: rows whose
     key (e.g. State+Year) appears in df_new are replaced with the new values
@@ -253,16 +268,20 @@ def upsert_rows_to_sheet(
         try:
             gc = _get_gspread_client()
             ws = gc.open_by_key(spreadsheet_id).worksheet(sheet_name)
-            values = ws.get_all_values()
-            if not values:
-                write_sheet(df_new, spreadsheet_id, sheet_name)
+            values = ws.get_all_values(**({"value_render_option": "UNFORMATTED_VALUE"} if typed else {}))
+            if not values or not values[0]:  # gspread returns [[]] for an empty tab
+                write_sheet(df_new, spreadsheet_id, sheet_name,
+                            value_input_option="USER_ENTERED" if typed else "RAW")
                 return
             header = values[0]
-            cur = pd.DataFrame(values[1:], columns=header)
-            new = pd.DataFrame(dataframe_to_rows(df_new[header]), columns=header)
+            to_rows = dataframe_to_typed_rows if typed else dataframe_to_rows
+            cur = pd.DataFrame(values[1:], columns=header, dtype=object)
+            new = pd.DataFrame(to_rows(df_new[header]), columns=header, dtype=object)
 
             def _key(df: pd.DataFrame):
-                return df[key_cols].astype(str).agg("␟".join, axis=1)
+                # 2023.0 and 2023 are the same key; text cells pass through untouched.
+                whole = lambda v: int(v) if isinstance(v, float) and v.is_integer() else v  # noqa: E731
+                return df[key_cols].map(whole).astype(str).agg("␟".join, axis=1)
 
             new_keys = set(_key(new))
             kept = cur[~_key(cur).isin(new_keys)]
