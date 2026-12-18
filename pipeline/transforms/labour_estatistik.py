@@ -419,7 +419,7 @@ def main(csv_dir: Path | None = None) -> dict[str, pd.DataFrame]:
     if csv_dir is None:
         # Upsert; years the editions read do not cover are kept as they are.
         for (tab, df), sheet_id in zip(built, [_live_sheet(tab) for tab, _ in built]):
-            upsert_rows_to_sheet(df, sheet_id, DATA_TAB, key_cols=list(tab.spec.key_cols))
+            upsert_rows_to_sheet(df, sheet_id, DATA_TAB, key_cols=list(tab.spec.key_cols), typed=True)
     else:
         csv_dir.mkdir(parents=True, exist_ok=True)
         for tab, df in built:

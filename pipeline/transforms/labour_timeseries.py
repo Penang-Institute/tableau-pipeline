@@ -402,7 +402,7 @@ def load(tabs: Mapping[str, pd.DataFrame]) -> None:
         if found:
             raise InboxError(f"refusing to write '{name}': " + "; ".join(found))
     for name, spec, sheet_id, tab in targets:
-        upsert_rows_to_sheet(tabs[name], sheet_id, tab, key_cols=list(spec.key_cols))
+        upsert_rows_to_sheet(tabs[name], sheet_id, tab, key_cols=list(spec.key_cols), typed=True)
 
 
 def main(csv_dir: Path | None = None) -> dict[str, pd.DataFrame]:
