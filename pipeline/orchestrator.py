@@ -90,9 +90,6 @@ TRANSFORMS = {
 PAUSED = {
     # Read-only dry run of property; manual only, never part of the schedule.
     "property_preview",
-    # eStatistik by-sex tabs (age, highest certificate). The live tabs hold duplicate
-    # rows that an upsert would remove; unpause once that removal is agreed.
-    "labour_estatistik",
 }
 
 
